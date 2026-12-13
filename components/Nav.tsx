@@ -11,7 +11,7 @@ export default function Nav() {
   const router = useRouter()
 
   const links = [
-    { href: '/dashboard', label: 'Home', Icon: House },
+    { href: '/home', label: 'Home', Icon: House },
     { href: '/accounts', label: 'Accounts', Icon: Landmark },
     { href: '/transactions', label: 'Money', Icon: ArrowLeftRight },
     { href: '/reports', label: 'Reports', Icon: ChartColumn },
