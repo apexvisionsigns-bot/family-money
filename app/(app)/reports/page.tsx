@@ -13,7 +13,7 @@ import {
   Cell,
 } from 'recharts'
 import { supabase } from '@/lib/supabase'
-import { money, localDate } from '@/lib/format'
+import { money, localDate, lastMonths } from '@/lib/format'
 
 type Row = {
   kind: 'income' | 'expense'
@@ -38,59 +38,71 @@ function startOfWeek(d: Date) {
   return x
 }
 
+// Supabase returns max 1000 rows per request, so read in pages
+async function fetchSince(since: string) {
+  const all: Row[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('kind, amount, tx_date, accounts(name), categories(name)')
+      .gte('tx_date', since)
+      .order('tx_date')
+      .range(from, from + 999)
+    if (error || !data) break
+    all.push(...(data as unknown as Row[]))
+    if (data.length < 1000) break
+  }
+  return all
+}
+
 export default function Reports() {
+  const months = useMemo(() => lastMonths(12), [])
   const [mode, setMode] = useState<'monthly' | 'weekly'>('monthly')
+  const [selMonth, setSelMonth] = useState(months[0].value)
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     ;(async () => {
-      const now = new Date()
-      const since = new Date(now.getFullYear(), now.getMonth() - 5, 1)
-      const { data } = await supabase
-        .from('transactions')
-        .select('kind, amount, tx_date, accounts(name), categories(name)')
-        .gte('tx_date', localDate(since))
-      setRows((data as unknown as Row[]) ?? [])
+      const oldest = months[months.length - 1].value + '-01'
+      setRows(await fetchSince(oldest))
       setLoading(false)
     })()
-  }, [])
+  }, [months])
+
+  // 12 months, oldest first
+  const monthly = useMemo(() => {
+    const list = [...months].reverse().map((m) => ({ ...m, income: 0, expense: 0 }))
+    rows.forEach((r) => {
+      const b = list.find((x) => x.value === r.tx_date.slice(0, 7))
+      if (!b) return
+      if (r.kind === 'income') b.income += Number(r.amount)
+      else b.expense += Number(r.amount)
+    })
+    return list
+  }, [rows, months])
 
   const bars = useMemo(() => {
-    const now = new Date()
+    if (mode === 'monthly') return monthly.map((m) => ({ label: m.short, income: m.income, expense: m.expense }))
+    const thisWeek = startOfWeek(new Date())
     const buckets: { key: string; label: string; income: number; expense: number }[] = []
-    if (mode === 'monthly') {
-      for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-        const key = localDate(d).slice(0, 7)
-        buckets.push({
-          key,
-          label: d.toLocaleString('en', { month: 'short' }),
-          income: 0,
-          expense: 0,
-        })
-      }
-    } else {
-      const thisWeek = startOfWeek(now)
-      for (let i = 7; i >= 0; i--) {
-        const d = new Date(thisWeek)
-        d.setDate(d.getDate() - i * 7)
-        buckets.push({ key: localDate(d), label: localDate(d).slice(5), income: 0, expense: 0 })
-      }
+    for (let i = 7; i >= 0; i--) {
+      const d = new Date(thisWeek)
+      d.setDate(d.getDate() - i * 7)
+      buckets.push({ key: localDate(d), label: localDate(d).slice(5), income: 0, expense: 0 })
     }
     rows.forEach((r) => {
-      const d = new Date(r.tx_date + 'T00:00:00')
-      const key = mode === 'monthly' ? r.tx_date.slice(0, 7) : localDate(startOfWeek(d))
+      const key = localDate(startOfWeek(new Date(r.tx_date + 'T00:00:00')))
       const b = buckets.find((x) => x.key === key)
       if (!b) return
       if (r.kind === 'income') b.income += Number(r.amount)
       else b.expense += Number(r.amount)
     })
     return buckets
-  }, [rows, mode])
+  }, [rows, mode, monthly])
 
-  const thisMonth = localDate().slice(0, 7)
-  const monthRows = rows.filter((r) => r.tx_date.startsWith(thisMonth))
+  const monthRows = useMemo(() => rows.filter((r) => r.tx_date.startsWith(selMonth)), [rows, selMonth])
+  const selLabel = months.find((m) => m.value === selMonth)?.label ?? ''
 
   const byCategory = useMemo(() => {
     const m = new Map<string, number>()
@@ -129,7 +141,7 @@ export default function Reports() {
             className="seg"
             style={mode === m ? { background: 'rgba(225,29,46,.16)', borderColor: 'var(--color-accent)', color: 'var(--color-accent)' } : undefined}
           >
-            {m === 'monthly' ? 'Monthly' : 'Weekly'}
+            {m === 'monthly' ? 'Last 12 months' : 'Last 8 weeks'}
           </button>
         ))}
       </div>
@@ -139,7 +151,7 @@ export default function Reports() {
         <div style={{ width: '100%', height: 260 }}>
           <ResponsiveContainer>
             <BarChart data={bars}>
-              <XAxis dataKey="label" tick={TICK} axisLine={{ stroke: '#2c2c2c' }} tickLine={false} />
+              <XAxis dataKey="label" tick={TICK} axisLine={{ stroke: '#2c2c2c' }} tickLine={false} interval={0} />
               <YAxis tick={TICK} width={48} axisLine={false} tickLine={false} />
               <Tooltip formatter={(v) => money(Number(v))} cursor={{ fill: 'rgba(255,255,255,0.04)' }} {...TIP} />
               <Legend wrapperStyle={{ color: '#8a8a8a', fontSize: 12 }} />
@@ -151,7 +163,38 @@ export default function Reports() {
       </div>
 
       <div className="panel p-4">
-        <p className="font-medium mb-3">Where the money went this month</p>
+        <p className="font-medium mb-3">Month by month</p>
+        <div className="space-y-1">
+          {[...monthly].reverse().map((m) => {
+            const net = m.income - m.expense
+            return (
+              <button
+                key={m.value}
+                onClick={() => setSelMonth(m.value)}
+                className={
+                  'w-full text-left flex justify-between items-center text-sm num py-2 px-2 rounded-lg ' +
+                  (m.value === selMonth ? 'bg-raised' : '')
+                }
+              >
+                <span>{m.label}</span>
+                <span className="text-right">
+                  <span className="text-ash">+{money(m.income)}</span>{' '}
+                  <span className="text-accent">-{money(m.expense)}</span>
+                  <br />
+                  <span className={net < 0 ? 'text-accent' : 'text-mute'}>
+                    {net < 0 ? '-' : ''}
+                    {money(Math.abs(net))} left
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="text-xs text-mute mt-2">Tap a month to see where the money went.</p>
+      </div>
+
+      <div className="panel p-4">
+        <p className="font-medium mb-3">Where the money went in {selLabel}</p>
         {byCategory.length === 0 ? (
           <p className="text-sm text-mute">No spending recorded this month.</p>
         ) : (
@@ -172,10 +215,7 @@ export default function Reports() {
               {byCategory.map((c, i) => (
                 <div key={c.name} className="flex justify-between text-sm num">
                   <span className="flex items-center gap-2">
-                    <span
-                      className="inline-block w-3 h-3 rounded-full"
-                      style={{ background: COLORS[i % COLORS.length] }}
-                    />
+                    <span className="inline-block w-3 h-3 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
                     {c.name}
                   </span>
                   <span>{money(c.value)}</span>
@@ -187,14 +227,13 @@ export default function Reports() {
       </div>
 
       <div className="panel p-4">
-        <p className="font-medium mb-3">By bank account this month</p>
+        <p className="font-medium mb-3">By bank account in {selLabel}</p>
         {byAccount.length === 0 && <p className="text-sm text-mute">Nothing yet.</p>}
         {byAccount.map((a) => (
           <div key={a.name} className="flex justify-between text-sm py-2 border-t border-line first:border-0 num">
             <span>{a.name}</span>
             <span>
-              <span className="text-ash">+{money(a.income)}</span>{' '}
-              <span className="text-accent">-{money(a.expense)}</span>
+              <span className="text-ash">+{money(a.income)}</span> <span className="text-accent">-{money(a.expense)}</span>
             </span>
           </div>
         ))}

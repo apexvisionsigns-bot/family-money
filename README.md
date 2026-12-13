@@ -1,7 +1,5 @@
 # Family Money
-Next.js + Supabase app: accounts, income/expenses, reports, shared schedule, dreams.
+Next.js + Supabase. Accounts, money in/out, transfers, loans, 12-month history, schedule, dreams.
 
-1. Run `supabase/schema.sql` in the Supabase SQL Editor.
-2. Copy `.env.example` to `.env.local`, fill in your Supabase URL + anon key.
-3. `npm install` then `npm run dev`.
-4. On Vercel add the same two environment variables.
+Existing database? Run `supabase/update_loans_transfers.sql` once in the Supabase SQL Editor.
+New database? Run `supabase/schema.sql`.

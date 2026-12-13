@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { House, Landmark, ArrowLeftRight, ChartColumn, CalendarDays, Sparkles, LogOut } from 'lucide-react'
+import { House, Landmark, ArrowLeftRight, ChartColumn, CalendarDays, Sparkles, Banknote, LogOut } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/components/AuthProvider'
 
@@ -18,6 +18,7 @@ export default function Nav() {
     ...(canEdit
       ? [
           { href: '/schedule', label: 'Schedule', Icon: CalendarDays },
+          { href: '/loans', label: 'Loans', Icon: Banknote },
           { href: '/dreams', label: 'Dreams', Icon: Sparkles },
         ]
       : []),
@@ -55,7 +56,7 @@ export default function Nav() {
                 key={href}
                 href={href}
                 className={
-                  'flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ' +
+                  'flex flex-col items-center gap-0.5 px-2 py-1 text-[10.5px] ' +
                   (active ? 'text-accent' : 'text-mute')
                 }
               >
